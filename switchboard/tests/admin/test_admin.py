@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 
 import pytest
 
+import switchboard.builtins  # noqa: F401 registers the builtin condition sets
 from switchboard.admin import app
 from switchboard.helpers import MockCollection
 from switchboard.models import Switch, DISABLED
@@ -119,3 +120,17 @@ def test_security_headers(method, path, headers):
     assert resp['headers']['Content-Security-Policy'] == "frame-ancestors 'none'"
     assert resp['headers']['X-Content-Type-Options'] == 'nosniff'
 
+
+def test_index_escapes_switch_fields():
+    Switch.create(key='k"<x>', label='<b>L</b> & co', description='say "hi" <img src=x onerror=alert(1)>')
+    body = call('GET', '/')['body']
+    assert '<img src=x' not in body
+    assert '<b>L</b>' not in body
+    assert 'data-switch-key="k&#34;&lt;x&gt;"' in body
+    assert 'data-switch-description="say &#34;hi&#34; &lt;img src=x onerror=alert(1)&gt;"' in body
+    assert '&lt;b&gt;L&lt;/b&gt; &amp; co <small class="command micro">(k&#34;&lt;x&gt;)</small>' in body
+
+
+def test_index_keeps_condition_field_markup():
+    body = call('GET', '/')['body']
+    assert '<input type="text"' in body

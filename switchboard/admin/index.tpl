@@ -1,4 +1,5 @@
-﻿<%!
+﻿<%page expression_filter="h"/>
+<%!
   '''
   Template helper functions, stored here so they can be used no matter what
   web framework is being used.
@@ -14,12 +15,13 @@
     else:
       return field
 
+  from markupsafe import escape
   def switch_display_name(switch):
     key = switch['key']
     label = switch.get('label')
     if label and label.lower() != key.lower():
-      return f'{label} <small class="command micro">({key})</small>'
-    return key
+      return f'{escape(label)} <small class="command micro">({escape(key)})</small>'
+    return escape(key)
 
   from datetime import datetime
   def timesince(dt):
@@ -43,8 +45,8 @@
 <html>
   <head>
     <title>Switchboard</title>
-    <link rel="stylesheet" href="//cdnjs.cloudflare.com/ajax/libs/normalize/3.0.0/normalize.min.css">
-    <link rel="stylesheet" href="//cdnjs.cloudflare.com/ajax/libs/font-awesome/4.0.3/css/font-awesome.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/normalize/3.0.0/normalize.min.css" integrity="sha512-iDctdRByM5WflUZMYbyaz/y/pqeP02QsIyTt1YiRfT8RojEsX9Bj02CDPaPxvfJx0jMwQkP/DA0eD7uDGmxNzQ==" crossorigin="anonymous" referrerpolicy="no-referrer">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.0.3/css/font-awesome.min.css" integrity="sha512-PIAUVU8u1vAd0Sz1sS1bFE5F1YjGqm/scQJ+VIUJL9kNa8jtAWFUDMu5vynXPDprRRBqHrE8KKEsjA7z22J1FA==" crossorigin="anonymous" referrerpolicy="no-referrer">
     % if  hasattr(settings, 'SWITCHBOARD_ADMIN_BASE_URL'):
     <base href="${settings.SWITCHBOARD_ADMIN_BASE_URL}">
     % endif
@@ -477,9 +479,9 @@
         </script>
       </div>
     </div>
-    <script src="//cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
-    <script src="//cdnjs.cloudflare.com/ajax/libs/handlebars.js/4.7.8/handlebars.min.js"></script>
-    <script src="//cdnjs.cloudflare.com/ajax/libs/moment.js/2.30.1/moment.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js" integrity="sha512-v2CJ7UaYy4JwqLDIrZUI/4hqeoQieOmAZNXBeQyjo21dadnwR+8ZaIJVT8EE2iyI61OV8e6M8PP2/4hpQINQ/g==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/handlebars.js/4.7.8/handlebars.min.js" integrity="sha512-E1dSFxg+wsfJ4HKjutk/WaCzK7S2wv1POn1RRPGh8ZK+ag9l244Vqxji3r6wgz9YBf6+vhQEYJZpSjqWFPg9gg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.30.1/moment.js" integrity="sha512-3CuraBvy05nIgcoXjVN33mACRyI89ydVHg7y/HMN9wcTVbHeur0SeBzweSd/rxySapO7Tmfu68+JlKkLTnDFNg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
     <script type="text/javascript">
         // String Scoring Algorithm 0.1.22 | (c) 2009-2015 Joshaven Potter <yourtech@gmail.com>
         // MIT License: http://opensource.org/licenses/MIT | https://github.com/joshaven/string_score
@@ -496,6 +498,11 @@
         $(document).ajaxStop(function() {
           $('.spinner', $sb).hide();
         });
+        var switchRow = function (key) {
+          return $('.switches .switch', $sb).filter(function () {
+            return $(this).attr('data-switch-key') === key;
+          });
+        };
         var api = function (url, params, succ) {
           $.ajax({
             url: url,
@@ -745,7 +752,7 @@
           api(SWITCHBOARD.addCondition, data, function (swtch) {
             swtch.cssOrder = $switch.css('order');
             var result = templates.switchData(swtch);
-            $('.switches .switch[data-switch-key="' + data.key + '"]', $sb).replaceWith(result);
+            switchRow(data.key).replaceWith(result);
           });
         });
 
@@ -764,7 +771,7 @@
           api(SWITCHBOARD.delCondition, data, function (swtch) {
             swtch.cssOrder = $switch.css('order');
             var result = templates.switchData(swtch);
-            $('.switches .switch[data-switch-key="' + data.key + '"]').replaceWith(result);
+            switchRow(data.key).replaceWith(result);
           });
         });
 
@@ -829,7 +836,7 @@
 
                 $drawer.trigger('drawer:hide');
               } else {
-                $('.switches .switch[data-switch-key="' + curkey + '"]', $sb).replaceWith(result);
+                switchRow(curkey).replaceWith(result);
                 $drawer.trigger('drawer:hide');
               }
               //$(result).click();
