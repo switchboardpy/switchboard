@@ -1,0 +1,121 @@
+"""
+switchboard.tests.admin.test_admin
+~~~~~~~~~~~~~~~
+
+:copyright: (c) 2015 Kyle Adams.
+:license: Apache License 2.0, see LICENSE for more details.
+"""
+
+import io
+import json
+import sys
+from unittest.mock import patch
+from urllib.parse import urlencode
+
+import pytest
+
+from switchboard.admin import app
+from switchboard.helpers import MockCollection
+from switchboard.models import Switch, DISABLED
+from switchboard.settings import settings
+
+XHR = {'X-Requested-With': 'XMLHttpRequest'}
+
+
+def call(method, path, headers=None, form=None, host='switchboard.example.com'):
+    body = urlencode(form or {}).encode()
+    environ = {
+        'REQUEST_METHOD': method,
+        'PATH_INFO': path,
+        'QUERY_STRING': '',
+        'SERVER_NAME': 'localhost',
+        'SERVER_PORT': '80',
+        'HTTP_HOST': host,
+        'CONTENT_TYPE': 'application/x-www-form-urlencoded',
+        'CONTENT_LENGTH': str(len(body)),
+        'wsgi.input': io.BytesIO(body),
+        'wsgi.errors': sys.stderr,
+        'wsgi.url_scheme': 'https',
+    }
+    for name, value in (headers or {}).items():
+        environ['HTTP_' + name.upper().replace('-', '_')] = value
+    captured = {}
+
+    def start_response(status, response_headers, exc_info=None):
+        captured['status'] = int(status.split()[0])
+        captured['headers'] = dict(response_headers)
+
+    captured['body'] = b''.join(app(environ, start_response)).decode()
+    return captured
+
+
+@pytest.fixture(autouse=True)
+def switches():
+    with patch.object(Switch, 'c', MockCollection()):
+        Switch.create(key='foo', status=DISABLED)
+        yield
+
+
+def status_post(headers):
+    return call('POST', '/status', headers=headers, form={'key': 'foo', 'status': '3'})
+
+
+def assert_allowed(resp):
+    assert resp['status'] == 200
+    assert json.loads(resp['body'])['success'] is True
+
+
+@pytest.mark.parametrize('headers', [
+    {'Sec-Fetch-Site': 'same-origin'},
+    {'Sec-Fetch-Site': 'none'},
+    {'Origin': 'https://switchboard.example.com'},
+    {},
+])
+def test_post_allowed(headers):
+    assert_allowed(status_post({**XHR, **headers}))
+    assert Switch.get(key='foo').status == 3
+
+
+@pytest.mark.parametrize('headers', [
+    {'Sec-Fetch-Site': 'cross-site', 'Origin': 'https://evil.example.org'},
+    {'Sec-Fetch-Site': 'same-site', 'Origin': 'https://other.example.com'},
+    {'Origin': 'https://evil.example.org'},
+    {'Origin': 'null'},
+])
+def test_post_cross_origin_blocked(headers):
+    resp = status_post({**XHR, **headers})
+    assert resp['status'] == 403
+    assert Switch.get(key='foo').status == DISABLED
+
+
+def test_post_without_xhr_header_blocked():
+    resp = status_post({'Sec-Fetch-Site': 'same-origin'})
+    assert resp['status'] == 403
+    assert Switch.get(key='foo').status == DISABLED
+
+
+@pytest.mark.parametrize('trusted', [
+    ['https://admin.example.net'],
+    'https://admin.example.net/, https://other.example.net',
+])
+def test_post_trusted_origin_allowed(trusted):
+    with patch.object(settings, 'SWITCHBOARD_ADMIN_TRUSTED_ORIGINS', trusted, create=True):
+        resp = status_post({**XHR, 'Sec-Fetch-Site': 'cross-site', 'Origin': 'https://admin.example.net'})
+    assert_allowed(resp)
+
+
+def test_get_not_checked():
+    resp = call('GET', '/', headers={'Sec-Fetch-Site': 'cross-site'})
+    assert resp['status'] == 200
+
+
+@pytest.mark.parametrize('method, path, headers', [
+    ('GET', '/', {}),
+    ('POST', '/status', {'Origin': 'https://evil.example.org'}),
+])
+def test_security_headers(method, path, headers):
+    resp = call(method, path, headers=headers)
+    assert resp['headers']['X-Frame-Options'] == 'DENY'
+    assert resp['headers']['Content-Security-Policy'] == "frame-ancestors 'none'"
+    assert resp['headers']['X-Content-Type-Options'] == 'nosniff'
+

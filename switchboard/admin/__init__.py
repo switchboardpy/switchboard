@@ -8,8 +8,9 @@ switchboard.admin
 
 import logging
 from operator import attrgetter
+from urllib.parse import urlsplit
 
-from bottle import Bottle, request, mako_view as view
+from bottle import Bottle, request, response, abort, mako_view as view
 from webob.exc import HTTPNotFound
 
 from .. import operator, signals
@@ -31,6 +32,55 @@ import bottle
 import os
 dir_name = os.path.dirname(os.path.realpath(__file__))
 bottle.TEMPLATE_PATH.append(dir_name)
+
+SAFE_METHODS = ('GET', 'HEAD', 'OPTIONS')
+
+
+def trusted_origins():
+    origins = getattr(settings, 'SWITCHBOARD_ADMIN_TRUSTED_ORIGINS', None) or []
+    if isinstance(origins, str):
+        origins = origins.replace(',', ' ').split()
+    return {o.rstrip('/').lower() for o in origins}
+
+
+def is_cross_origin(req):
+    """
+    Modern browsers send Sec-Fetch-Site; older ones fall back to comparing Origin with Host.
+    Requests with neither header are not from a browser, so can't be a CSRF.
+    """
+    sec_fetch_site = req.get_header('Sec-Fetch-Site')
+    if sec_fetch_site in ('same-origin', 'none'):
+        return False
+    origin = req.get_header('Origin')
+    if origin and origin.rstrip('/').lower() in trusted_origins():
+        return False
+    if sec_fetch_site:
+        return True
+    if not origin:
+        return False
+    return urlsplit(origin).netloc.lower() != req.urlparts.netloc.lower()
+
+
+@app.hook('before_request')
+def csrf_protect():
+    if request.method in SAFE_METHODS:
+        return
+    if request.get_header('X-Requested-With') != 'XMLHttpRequest':
+        abort(403, 'Missing X-Requested-With header')
+    if is_cross_origin(request):
+        abort(403, 'Cross-origin request blocked')
+
+
+@app.hook('after_request')
+def security_headers():
+    defaults = {
+        'X-Frame-Options': 'DENY',
+        'Content-Security-Policy': "frame-ancestors 'none'",
+        'X-Content-Type-Options': 'nosniff',
+    }
+    for name, value in defaults.items():
+        if name not in response.headers:
+            response.set_header(name, value)
 
 
 @app.get('/')
