@@ -23,6 +23,19 @@ into apps easier for new users, but existing users will need to change
 Please see `Other Frameworks`_ for details on the new approach for integrating
 Switchboard into another application.
 
+Upgrading to 1.8 changes how the admin UI handles requests:
+
+* POST requests to the admin UI must send the ``X-Requested-With:
+  XMLHttpRequest`` header and come from the same origin (or one listed in
+  ``admin_trusted_origins``). The bundled admin UI already does this; other
+  scripts that POST to it need the header.
+* Admin UI responses set ``X-Frame-Options: DENY`` and
+  ``Content-Security-Policy: frame-ancestors 'none'`` unless the response
+  already has them.
+* Switch labels, keys, descriptions and condition displays are now
+  HTML-escaped. Custom ``Field.display()`` methods should return plain text.
+* Regex conditions are validated when added; invalid patterns are rejected.
+
 
 Installation
 ============
@@ -74,19 +87,24 @@ Configuration
 The first step is to configure switchboard in the application's config file.
 Switchboard has only a handful of settings, none of which are required:
 
-+------------------------------+-------------+--------------------------------+
-| Key                          | Default     | Description                    |
-+==============================+=============+================================+
-| switchboard.mongo_host       | localhost   | The host for MongoDB.          |
-+------------------------------+-------------+--------------------------------+
-| switchboard.mongo_port       | 27017       | The port for MongoDB.          |
-+------------------------------+-------------+--------------------------------+
-| switchboard.mongo_db         | switchboard | The database name.             |
-+------------------------------+-------------+--------------------------------+
-| switchboard.mongo_collection | switches    | The collection name.           |
-+------------------------------+-------------+--------------------------------+
-| switchboard.internal_ips     |             | Comma-delimited list of IPs.   |
-+------------------------------+-------------+--------------------------------+
++-----------------------------------+-------------+--------------------------------+
+| Key                               | Default     | Description                    |
++===================================+=============+================================+
+| switchboard.mongo_host            | localhost   | The host for MongoDB.          |
++-----------------------------------+-------------+--------------------------------+
+| switchboard.mongo_port            | 27017       | The port for MongoDB.          |
++-----------------------------------+-------------+--------------------------------+
+| switchboard.mongo_db              | switchboard | The database name.             |
++-----------------------------------+-------------+--------------------------------+
+| switchboard.mongo_collection      | switches    | The collection name.           |
++-----------------------------------+-------------+--------------------------------+
+| switchboard.internal_ips          |             | Comma-delimited list of IPs.   |
++-----------------------------------+-------------+--------------------------------+
+| switchboard.admin_trusted_origins |             | Origins allowed to POST to the |
+|                                   |             | admin UI cross-origin, e.g.    |
+|                                   |             | ``https://admin.example.org``. |
+|                                   |             | Comma or space delimited.      |
++-----------------------------------+-------------+--------------------------------+
 
 Note that the "switchboard" prefix for the setting keys is also optional; more
 on that in `Initializing`_.
@@ -125,7 +143,16 @@ any WSGI application.
 .. warning:: Secure Switchboard
 
     Please configure this subapp so that only admins can access it. Switchboard
-    is a powerful tool and should be adequately secured.
+    is a powerful tool and should be adequately secured. The admin UI does no
+    authentication of its own.
+
+The admin UI protects itself against cross-site request forgery without tokens:
+unsafe requests must carry the ``X-Requested-With: XMLHttpRequest`` header, and
+are rejected when the browser's ``Sec-Fetch-Site`` header (or, for older
+browsers, the ``Origin`` header) shows they came from another origin. If the
+admin UI is served behind a proxy that changes the ``Host`` header, or is
+called from another origin on purpose, list those origins in
+``admin_trusted_origins``.
 
 Middleware
 ^^^^^^^^^^

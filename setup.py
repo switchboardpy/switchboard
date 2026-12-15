@@ -1,7 +1,7 @@
 import setuptools
 from pathlib import Path
 
-VERSION = '1.7.0'
+VERSION = '1.8.0'
 INSTALL_REQUIRES = [
     'pymongo >= 3.7',
     'blinker >= 1.2',
