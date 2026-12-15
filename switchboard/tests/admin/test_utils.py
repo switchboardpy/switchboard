@@ -43,7 +43,15 @@ def test_json_api_value_error():
     def tester():
         raise ValueError
 
-    assert tester() == dict(success=False, data='Switch cannot be found')
+    assert tester() == dict(success=False, data='Invalid value')
+
+
+def test_json_api_value_error_message():
+    @json_api
+    def tester():
+        raise ValueError('Bad number')
+
+    assert tester() == dict(success=False, data='Bad number')
 
 
 def test_json_api_invalid():

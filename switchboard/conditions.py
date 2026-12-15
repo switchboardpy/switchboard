@@ -9,6 +9,7 @@ switchboard.conditions
 # Credit to Haystack for abstraction concepts
 
 import datetime
+import functools
 import re
 
 from .models import EXCLUDE
@@ -20,6 +21,14 @@ class Invalid(Exception):  # pragma: nocover
 
 def titlize(s):
     return s.title().replace('_', ' ')
+
+
+@functools.lru_cache(maxsize=1024)
+def compile_regex(pattern):
+    return re.compile(pattern)
+
+
+RANGE_RE = re.compile(r'(-?\d+)-(-?\d+)')
 
 
 class Field:
@@ -111,7 +120,9 @@ class Range(Field):
     max values.
     '''
     def is_active(self, value, actual_value):
-        return actual_value >= value[0] and actual_value <= value[1]
+        if isinstance(value, str):
+            value = [int(v) for v in RANGE_RE.fullmatch(value).groups()]
+        return value[0] <= actual_value <= value[1]
 
     def validate(self, data):
         min_limit = data.get(self.name + '[min]')
@@ -189,14 +200,15 @@ class Regex(String):
     regular expression used to look for matches in the actual value. Much more
     flexible than the :class:`String` field's equality comparison.
     '''
-    regex_cache = {}
-
     def is_active(self, value, actual_value):
+        return bool(compile_regex(value).search(actual_value))
+
+    def clean(self, value):
         try:
-            regex = self.regex_cache[value]
-        except KeyError:
-            regex = self.regex_cache[value] = re.compile(value)
-        return bool(regex.search(actual_value))
+            compile_regex(value)
+        except re.error as e:
+            raise Invalid(f'Invalid regular expression: {e}')
+        return value
 
     def render(self, value):
         html = ('/<input type="text" value="%s" name="%s" '

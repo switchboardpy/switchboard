@@ -83,6 +83,27 @@ def security_headers():
             response.set_header(name, value)
 
 
+def get_switch(key):
+    switch = Switch.get(key=key)
+    if not switch:
+        raise SwitchboardException("Switch with key %s cannot be found" % key)
+    return switch
+
+
+def get_condition_set(condition_set_id):
+    try:
+        return operator.get_condition_set_by_id(condition_set_id)
+    except KeyError:
+        raise SwitchboardException("Unknown condition set %s" % condition_set_id)
+
+
+def get_condition_field(condition_set_id, field_name):
+    try:
+        return get_condition_set(condition_set_id).fields[field_name]
+    except KeyError:
+        raise SwitchboardException("Unknown condition %s.%s" % (condition_set_id, field_name))
+
+
 @app.get('/')
 @view('index')
 def index():
@@ -153,7 +174,14 @@ def update():
     label = request.forms.get('label', '')
     description = request.forms.get('description')
 
-    switch = Switch.get(key=curkey)
+    switch = get_switch(curkey)
+
+    if not key:
+        raise SwitchboardException("Key cannot be empty")
+
+    if key != curkey and Switch.get(key=key):
+        raise SwitchboardException("Switch with key %s already exists"
+                                   % key)
 
     if len(key) > 1000:
         raise SwitchboardException("Key must be less than or equal to 1000"
@@ -199,7 +227,7 @@ def update():
 def status():
     key = request.forms['key']
     status = request.forms['status']
-    switch = Switch.get(key=key)
+    switch = get_switch(key)
 
     try:
         status = int(status)
@@ -225,6 +253,7 @@ def status():
 @json_api
 def delete():
     key = request.forms['key']
+    get_switch(key)
     switch = Switch.remove(key=key)
     log.info('Switch %r removed' % key)
     signals.switch_deleted.send(switch)
@@ -238,15 +267,20 @@ def add_condition():
     key = post.get("key")
     condition_set_id = post.get("id")
     field_name = post.get("field")
-    exclude = int(post.get("exclude") or 0)
+    try:
+        exclude = int(post.get("exclude") or 0)
+    except ValueError:
+        raise SwitchboardException("Exclude must be 0 or 1")
 
     if not all([key, condition_set_id, field_name]):
         raise SwitchboardException("Fields cannot be empty")
 
-    condition_set = operator.get_condition_set_by_id(condition_set_id)
-    field = condition_set.fields[field_name]
+    field = get_condition_field(condition_set_id, field_name)
     value = field.validate(post)
+    if not value:
+        raise SwitchboardException("Condition value cannot be empty")
 
+    get_switch(key)
     switch = operator[key]
     switch.add_condition(condition_set_id, field_name, value,
                          exclude=exclude)
@@ -272,6 +306,8 @@ def remove_condition():
     if not all([key, condition_set_id, field_name, value]):
         raise SwitchboardException("Fields cannot be empty")
 
+    get_condition_set(condition_set_id)
+    get_switch(key)
     switch = operator[key]
     switch.remove_condition(condition_set_id, field_name, value)
 
@@ -287,4 +323,4 @@ def remove_condition():
 @json_api
 def history():
     key = request.query.key
-    return Switch.get(key=key).list_versions()
+    return get_switch(key).list_versions()

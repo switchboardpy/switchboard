@@ -115,6 +115,19 @@ class TestMongoModelDict:
         assert MockModel.count() == 1
         assert MockModel.get(key='hello').value == 'foo'
 
+    def test_keys_and_values(self):
+        mydict = MongoModelDict(MockModel, key='key', value='value')
+        mydict['hello'] = 'foo'
+        assert mydict.keys() == ['hello']
+        assert [m.value for m in mydict.values()] == ['foo']
+
+    def test_setdefault(self):
+        mydict = MongoModelDict(MockModel, key='key', value='value')
+        mydict.setdefault('hello', 'foo')
+        mydict.setdefault('hello', 'bar')
+        assert MockModel.count() == 1
+        assert MockModel.get(key='hello').value == 'foo'
+
     def test_save_behavior(self):
         mydict = MongoModelDict(MockModel, key='key', value='value',
                                 auto_create=True)

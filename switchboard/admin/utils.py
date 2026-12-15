@@ -29,10 +29,10 @@ def json_api(func):
                 "success": False,
                 "data": e.args[0]
             }
-        except ValueError:
+        except ValueError as e:
             response = {
                 "success": False,
-                "data": "Switch cannot be found"
+                "data": str(e) or "Invalid value"
             }
         except Invalid as e:
             response = {

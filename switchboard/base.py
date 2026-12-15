@@ -78,11 +78,13 @@ class CachedDict(threading.local):
         self._populate()
         return self._cache.keys()
 
-    def keys(self):  # pragma: nocover
-        return list(self.keys())
+    def keys(self):
+        self._populate()
+        return list(self._cache.keys())
 
-    def values(self):  # pragma: nocover
-        return list(self.values())
+    def values(self):
+        self._populate()
+        return list(self._cache.values())
 
     def items(self):  # pragma: nocover
         self._populate()
@@ -311,7 +313,7 @@ class MongoModelDict(CachedDict):
         if isinstance(value, self.model):
             value = getattr(value, self.value)
         self.model.get_or_create(
-            defaults={self.value, value},
+            defaults={self.value: value},
             **{self.key: key}
         )
 

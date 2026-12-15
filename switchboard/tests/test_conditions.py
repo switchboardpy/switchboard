@@ -113,6 +113,12 @@ class TestRange:
         assert not self.field.is_active([0, 50], -1)
         assert not self.field.is_active([0, 50], 51)
 
+    def test_is_active_stored_value(self):
+        assert self.field.is_active('0-50', 25)
+        assert not self.field.is_active('0-50', 51)
+        assert self.field.is_active('-5-10', -5)
+        assert not self.field.is_active('-5-10', -6)
+
     def test_validate_valid_range(self):
         data = dict()
         data[self.field.name + '[min]'] = '0'
@@ -184,6 +190,13 @@ class TestRegex:
     def test_is_active(self):
         assert self.field.is_active('^abc', 'abcdef')
         assert not self.field.is_active('^abc', 'defabc')
+
+    def test_clean_valid(self):
+        assert self.field.clean('^a(b|c)+$') == '^a(b|c)+$'
+
+    def test_clean_invalid(self):
+        with pytest.raises(Invalid, match='Invalid regular expression'):
+            self.field.clean('foo(')
 
     def test_render(self):
         html = ('/<input type="text" value="^abc" name="foo" '

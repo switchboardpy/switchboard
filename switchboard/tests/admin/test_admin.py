@@ -134,3 +134,77 @@ def test_index_escapes_switch_fields():
 def test_index_keeps_condition_field_markup():
     body = call('GET', '/')['body']
     assert '<input type="text"' in body
+
+
+QS_SET = 'switchboard.builtins.QueryStringConditionSet'
+
+
+def api_post(path, **form):
+    resp = call('POST', path, headers={**XHR, 'Sec-Fetch-Site': 'same-origin'}, form=form)
+    assert resp['status'] == 200
+    return json.loads(resp['body'])
+
+
+def api_error(path, **form):
+    data = api_post(path, **form)
+    assert data['success'] is False
+    return data['data']
+
+
+@pytest.mark.parametrize('path, form', [
+    ('/update', {'curkey': 'nope', 'key': 'nope'}),
+    ('/status', {'key': 'nope', 'status': '3'}),
+    ('/delete', {'key': 'nope'}),
+    ('/add_condition', {'key': 'nope', 'id': QS_SET, 'field': 'regex', 'regex': 'a'}),
+    ('/remove_condition', {'key': 'nope', 'id': QS_SET, 'field': 'regex', 'value': 'a'}),
+])
+def test_missing_switch(path, form):
+    assert api_error(path, **form) == 'Switch with key nope cannot be found'
+    assert Switch.get(key='nope') is None
+
+
+def test_history_missing_switch():
+    resp = call('GET', '/history')
+    assert json.loads(resp['body']) == {'success': False, 'data': 'Switch with key  cannot be found'}
+
+
+def test_update_empty_key():
+    assert api_error('/update', curkey='foo', key='') == 'Key cannot be empty'
+
+
+def test_update_rename_onto_existing_key():
+    Switch.create(key='bar')
+    assert api_error('/update', curkey='foo', key='bar') == 'Switch with key bar already exists'
+    assert len(Switch.find(key='bar')) == 1
+    assert Switch.get(key='foo')
+
+
+def test_update_rename():
+    assert api_post('/update', curkey='foo', key='baz', label='Baz')['success'] is True
+    assert Switch.get(key='foo') is None
+    assert Switch.get(key='baz').label == 'Baz'
+
+
+@pytest.mark.parametrize('form, error', [
+    ({'id': 'nope', 'field': 'regex', 'regex': 'a'}, 'Unknown condition set nope'),
+    ({'id': QS_SET, 'field': 'nope', 'regex': 'a'}, f'Unknown condition {QS_SET}.nope'),
+    ({'id': QS_SET, 'field': 'regex', 'regex': 'a', 'exclude': 'x'}, 'Exclude must be 0 or 1'),
+    ({'id': QS_SET, 'field': 'regex', 'regex': ''}, 'Condition value cannot be empty'),
+])
+def test_add_condition_invalid(form, error):
+    assert api_error('/add_condition', key='foo', **form) == error
+
+
+def test_add_condition_invalid_regex():
+    error = api_error('/add_condition', key='foo', id=QS_SET, field='regex', regex='foo(')
+    assert error.startswith('Invalid regular expression')
+    assert Switch.get(key='foo').value == {}
+
+
+def test_add_and_remove_condition():
+    data = api_post('/add_condition', key='foo', id=QS_SET, field='regex', regex='^a')
+    assert data['success'] is True
+    assert Switch.get(key='foo').value == {'querystring': {'regex': [['i', '^a']]}}
+    data = api_post('/remove_condition', key='foo', id=QS_SET, field='regex', value='^a')
+    assert data['success'] is True
+    assert Switch.get(key='foo').value == {}
