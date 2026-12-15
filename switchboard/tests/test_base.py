@@ -88,7 +88,8 @@ class TestMongoModelDict:
 
         request_finished.send(Mock())
 
-        assert mydict._last_updated is None
+        assert mydict._last_checked is None
+        assert mydict._last_updated
         assert mydict['test_expirey'] == instance
         assert len(mydict._cache) == base_count + 1
 
@@ -228,7 +229,7 @@ class TestCacheIntegration:
         spec = dict(key='hello', value='foo')
         self.mydict['hello'] = MockModel(**spec)
         self.mydict._cache = None
-        self.mydict._last_updated = None
+        self.mydict._last_checked = None
         self.cache.reset_mock()
         foo = self.mydict['hello']
         assert foo.value == 'foo'
@@ -242,10 +243,45 @@ class TestCacheIntegration:
         assert self.cache.get.call_count == 0
         assert self.cache.set.call_count == 0
 
+    def _use_dict_cache(self):
+        store = {}
+        self.cache.get.side_effect = store.get
+        self.cache.set.side_effect = store.__setitem__
+        return store
+
+    def test_request_cycle_only_checks_last_updated(self):
+        self._use_dict_cache()
+        self.mydict['hello'] = MockModel(key='hello', value='foo')
+        for _ in range(3):
+            request_finished.send(Mock())
+            self.cache.reset_mock()
+            assert self.mydict['hello'].value == 'foo'
+            assert self.mydict['hello'].value == 'foo'
+            self.cache.get.assert_called_once_with(self.mydict.last_updated_cache_key)
+            assert self.cache.set.call_count == 0
+
+    def test_request_cycle_refetches_after_global_change(self):
+        store = self._use_dict_cache()
+        self.mydict['hello'] = MockModel(key='hello', value='foo')
+        changed = MockModel(key='hello', value='bar')
+        store[self.mydict.cache_key] = dict(hello=changed)
+        store[self.mydict.last_updated_cache_key] += 1
+        request_finished.send(Mock())
+        self.cache.reset_mock()
+        assert self.mydict['hello'] is changed
+        assert self.cache.get.call_count == 3
+        self.cache.get.assert_any_call(self.mydict.cache_key)
+        assert self.mydict._last_updated == store[self.mydict.last_updated_cache_key]
+
+        request_finished.send(Mock())
+        self.cache.reset_mock()
+        assert self.mydict['hello'] is changed
+        self.cache.get.assert_called_once_with(self.mydict.last_updated_cache_key)
+
     def test_model_access_with_expired_local_cache(self):
         spec = dict(key='hello', value='foo')
         self.mydict['hello'] = MockModel(**spec)
-        self.mydict._last_updated = None
+        self.mydict._last_checked = None
         self.cache.reset_mock()
         foo = self.mydict['hello']
         assert foo.value == 'foo'
@@ -314,17 +350,18 @@ class TestCachedDict:
 
         assert not _update_cache_data.called
 
-    def test_is_expired_missing_last_updated(self):
-        self.mydict._last_updated = None
+    def test_is_expired_missing_last_checked(self):
+        self.mydict._last_checked = None
         assert self.mydict.is_local_expired()
         assert not self.cache.get.called
 
-    def test_is_expired_last_updated_beyond_timeout(self):
-        self.mydict._last_updated = time.time() - 101
+    def test_is_expired_last_checked_beyond_timeout(self):
+        self.mydict._last_checked = time.time() - 101
         assert self.mydict.is_local_expired()
 
     def test_is_expired_within_bounds(self):
-        self.mydict._last_updated = time.time()
+        self.mydict._last_checked = time.time()
+        assert not self.mydict.is_local_expired()
 
     def test_is_not_expired_if_remote_cache_is_old(self):
         # set it to an expired time

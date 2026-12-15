@@ -29,7 +29,10 @@ class CachedDict(threading.local):
         cls_name = type(self).__name__
 
         self._cache = None
+        # global last_updated value that the local _cache corresponds to
         self._last_updated = None
+        # local time the global cache was last checked; reset after each request
+        self._last_checked = None
         self.timeout = timeout
         self.cache = settings.SWITCHBOARD_CACHE
         self.cache_key = cls_name
@@ -111,14 +114,12 @@ class CachedDict(threading.local):
 
     def is_local_expired(self):
         """
-        Returns ``True`` if the in-memory cache has expired (based on
-        the cached last_updated value).
+        Returns ``True`` if it is time to check the global cache for changes.
         """
-        proc_last_updated = self._last_updated
-        if not proc_last_updated:
+        if not self._last_checked:
             return True
 
-        if time.time() > proc_last_updated + self.timeout:
+        if time.time() > self._last_checked + self.timeout:
             return True
 
         return False
@@ -159,6 +160,7 @@ class CachedDict(threading.local):
         """
         self._cache = None
         self._last_updated = None
+        self._last_checked = None
 
     def _populate(self, reset=False):
         """
@@ -187,6 +189,14 @@ class CachedDict(threading.local):
 
             # If the cache is expired globally, or local cache isn't present.
             if global_changed or self._cache is None:
+                # Read last_updated before the data, so a concurrent update
+                # leaves us with an older version and gets refetched next time.
+                try:
+                    last_updated = self.cache.get(self.last_updated_cache_key)
+                except:  # pragma: nocover
+                    last_updated = None
+                    log.exception('Unable to get cache last updated')
+
                 # The value may or may not exist in the cache.
                 try:
                     self._cache = self.cache.get(self.cache_key)
@@ -198,11 +208,6 @@ class CachedDict(threading.local):
                 # If for some reason last_updated_cache_key was None (but the
                 # cache key wasn't) we should force the key to exist to prevent
                 # continuous calls.
-                try:
-                    last_updated = self.cache.get(self.last_updated_cache_key)
-                except:  # pragma: nocover
-                    last_updated = None
-                    log.exception('Unable to get cache last updated')
                 if (global_changed is None
                         and self._cache is not None
                         and not last_updated):
@@ -211,7 +216,9 @@ class CachedDict(threading.local):
                     except:  # pragma: nocover
                         log.exception('Unable to set cache last updated')
 
-            self._last_updated = now
+                self._last_updated = int(last_updated) if last_updated else now
+
+            self._last_checked = now
 
         if self._cache is None:
             self._update_cache_data()
@@ -220,7 +227,7 @@ class CachedDict(threading.local):
 
     def _update_cache_data(self):
         self._cache = self.get_cache_data()
-        self._last_updated = int(time.time())
+        self._last_updated = self._last_checked = int(time.time())
         # We only set last_updated_cache_key when we know the cache is current
         # because setting this will force all clients to invalidate their
         # cached data if it's newer
@@ -235,9 +242,8 @@ class CachedDict(threading.local):
         raise NotImplementedError  # pragma: nocover
 
     def _cleanup(self, *args, **kwargs):
-        # We set _last_updated to a false value to ensure we hit the
-        # last_updated cache on the next request
-        self._last_updated = None
+        # Check the global last_updated again on the next request
+        self._last_checked = None
 
 
 class MongoModelDict(CachedDict):
